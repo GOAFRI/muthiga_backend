@@ -2,16 +2,29 @@
 from django.urls import path
 from django.views.decorators.csrf import csrf_exempt
 from .views import (
+    AdminDashboardStats,
+    BookingDetail,
+    BookingList,
     CheckPaymentStatusView, 
     CreateBookingView, 
     EventListView, 
-    MpesaCallbackView, 
+    MpesaCallbackView,
+    RoomAdminDetail,
+    RoomAdminView, 
     RoomDetailView, 
     RoomListView
 )
 
 urlpatterns = [
-
+    path('admin/stats/', AdminDashboardStats.as_view(), name='admin-stats'),
+    
+    # Booking CRUD
+    path('bookings/', BookingList.as_view(), name='booking-list'),
+    path('bookings/<int:pk>/', BookingDetail.as_view(), name='booking-detail'),
+    
+    # Room CRUD (for Inventory Management)
+    path('rooms/', RoomAdminView.as_view(), name='room-admin-list'),
+    path('rooms/<slug:slug>/', RoomAdminDetail.as_view(), name='room-admin-detail'),
     path('rooms/', RoomListView.as_view(), name='room-list'),
     path('bookings/create/', CreateBookingView.as_view(), name='create-booking'),
     path('mpesa/callback/', MpesaCallbackView.as_view(), name='mpesa-callback'),

@@ -16,22 +16,46 @@ from .utils import render_to_pdf
 from rest_framework import viewsets
 from .serializers import RoomSerializer, BookingSerializer, EventSerializer
 from rest_framework import generics
+from django.db.models import Sum
 
-    
-class RoomDetailView(APIView):
-    def get(self, request, slug):
-        room = get_object_or_404(Room, slug=slug)
-        gallery = [request.build_absolute_uri(img.image.url) for img in room.gallery.all()]
-        
-        return Response({
-            "slug": room.slug,
-            "name": room.name,
-            "base_price": float(room.base_price),
-            "description": room.description,
-            "main_image": request.build_absolute_uri(room.main_image.url) if room.main_image else None,
-            "gallery": gallery,
-            "extra_fee": float(room.extra_person_fee)
-        })
+
+class BookingList(APIView):
+    """Handles GET (List) and POST (Manual Create) for Admin"""
+    def get(self, request):
+        bookings = Booking.objects.all().order_by('-id')
+        serializer = BookingSerializer(bookings, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = BookingSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=201)
+        return Response(serializer.errors, status=400)
+
+
+class BookingDetail(APIView):
+    """Handles Update and Delete for a specific Booking"""
+    def get_object(self, pk):
+        return get_object_or_404(Booking, pk=pk)
+
+    def get(self, request, pk):
+        booking = self.get_object(pk)
+        serializer = BookingSerializer(booking)
+        return Response(serializer.data)
+
+    def patch(self, request, pk):
+        booking = self.get_object(pk)
+        serializer = BookingSerializer(booking, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=400)
+
+    def delete(self, request, pk):
+        booking = self.get_object(pk)
+        booking.delete()
+        return Response(status=204)
 
     
 class EventListView(APIView):
@@ -167,4 +191,85 @@ class CheckPaymentStatusView(APIView):
             "check_out": booking.check_out,
             "total_amount": booking.total_amount,
             "mpesa_receipt": booking.mpesa_receipt
+        })
+
+
+# crud
+class RoomAdminView(APIView):
+    """Handles Room list and creation for Admin"""
+    def get(self, request):
+        rooms = Room.objects.all()
+        serializer = RoomSerializer(rooms, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = RoomSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=201)
+        return Response(serializer.errors, status=400)
+
+class RoomAdminDetail(APIView):
+    """Handles Room Update and Delete via Slug"""
+    def patch(self, request, slug):
+        room = get_object_or_404(Room, slug=slug)
+        serializer = RoomSerializer(room, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=400)
+
+    def delete(self, request, slug):
+        room = get_object_or_404(Room, slug=slug)
+        room.delete()
+        return Response(status=204)
+
+# --- 3. UPDATED STATS VIEW ---
+from django.db.models import Sum  # CRITICAL: Often forgotten
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from .models import Booking, Room
+from .serializers import BookingSerializer
+
+class AdminDashboardStats(APIView):
+    def get(self, request):
+        try:
+            # 1. Calculate Metrics
+            total_revenue = Booking.objects.filter(status='Confirmed').aggregate(Sum('total_amount'))['total_amount__sum'] or 0
+            active_bookings = Booking.objects.filter(status='Confirmed').count()
+            available_rooms = Room.objects.filter(is_available=True).count()
+            
+            # 2. Get Recent Bookings
+            recent_bookings = Booking.objects.all().order_by('-id')[:15]
+            
+            # 3. Use Serializer (Safer than manual dict mapping)
+            serializer = BookingSerializer(recent_bookings, many=True)
+
+            return Response({
+                "stats": {
+                    "revenue": float(total_revenue),
+                    "active_bookings": active_bookings,
+                    "available_rooms": available_rooms,
+                },
+                "recent_bookings": serializer.data 
+            })
+        except Exception as e:
+            # This will print the EXACT error to your Django terminal
+            print(f"DASHBOARD ERROR: {str(e)}") 
+            return Response({"error": "Internal Server Error"}, status=500)
+
+class RoomDetailView(APIView):
+    def get(self, request, slug):
+        room = get_object_or_404(Room, slug=slug)
+        # We manually build the response to include the full image URLs for the frontend
+        gallery = [request.build_absolute_uri(img.image.url) for img in room.gallery.all()]
+        
+        return Response({
+            "slug": room.slug,
+            "name": room.name,
+            "base_price": float(room.base_price),
+            "description": room.description,
+            "main_image": request.build_absolute_uri(room.main_image.url) if room.main_image else None,
+            "gallery": gallery,
+            "extra_fee": float(room.extra_person_fee)
         })
